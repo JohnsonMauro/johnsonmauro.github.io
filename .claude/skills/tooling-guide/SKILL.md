@@ -23,7 +23,8 @@ An agent writes 30–50 lines of own code in minutes, but they still cost review
 2. Read the release notes of **every** version between installed and target.
 3. `grep -rl '<pkg>' .claude CLAUDE.md` for rules that teach it, and its importers.
 4. Report and stop before a major or anything that changes behavior under existing code.
-5. Bump, fix the affected skills in the same change (the rule, not a version), then `pnpm lint`, `pnpm build`, `pnpm text:diff` against a baseline saved before the bump.
+5. Bump, fix the affected skills in the same change (the rule, not a version), then `pnpm lint`, `pnpm check`, `pnpm build`, `pnpm text:diff` against a baseline saved before the bump.
+   - `pnpm check` is not optional here: `astro check` loads `@astrojs/astro2tsx` as WASM, and a bump elsewhere in the tree can break it while lint and build stay green. A pre-release that another branch brings in (an `@emnapi/runtime` beta via rolldown's WASM binding) gets handed to the `@napi-rs/wasm-runtime` peer under `astro2tsx`, which pins `@emnapi/core` on the stable line: `this.bridge.setLastError is not a function`. Find it with `pnpm why @emnapi/runtime`; fix it by updating the consumer that pins the pair (`pnpm update --depth Infinity @astrojs/astro2tsx`), or with `packageExtensions` when there is no upstream release.
    - `grep -E "^  vite@" pnpm-lock.yaml` must list one version: `astro` and `@astrojs/react` can resolve different vites after a bump. `pnpm dedupe` fixes it.
    - Delete each `minimumReleaseAgeExclude` entry whose exact `pkg@version` no longer appears in the lockfile; pnpm leaves them behind.
    - A release note that drops a dependency does not prove it left the tree: `pnpm why <pkg>` before removing its `allowBuilds` entry.
@@ -64,6 +65,7 @@ Prettier owns layout, ESLint owns correctness. `prettier.config.mjs` explains ea
 - When it does: add the plugin **last** in `plugins`, set `tailwindStylesheet: './src/styles/global.css'`, format in its own `style:` commit and check `text:diff`.
 - Opened 2026-09-26 with prettier-plugin-astro 1.1.0.
 - Re-checked 2026-10-26: `prettier-plugin-tailwindcss` 0.8.1 still latest, issue #451 open. Hold stays.
+- Re-checked 2026-11-27: same, 0.8.1 latest, #451 open. Hold stays.
 
 ## Pre-commit hook
 
@@ -87,10 +89,12 @@ Prettier owns layout, ESLint owns correctness. `prettier.config.mjs` explains ea
 
 `tailwind-csstree` cannot parse an `@theme` block that mixes declarations with nested `@keyframes` ([issue #79](https://github.com/humanwhocodes/tailwind-csstree/issues/79)), so the keyframes for the `--animate-*` tokens live at the top level of `global.css`. The generated CSS was verified identical (same keyframes, same tokens) before and after the move.
 
-- Retest signal: issue #79 closed and a `tailwind-csstree` release after it.
+- Retest signal: the probe below passes. A closed issue plus a release is not enough (see 2026-11-27).
+- Probe (writes no file): `printf '@theme {\n  --animate-f: f 1s;\n  @keyframes f {\n    to {\n      opacity: 0;\n    }\n  }\n}\n' | pnpm exec eslint --stdin --stdin-filename src/styles/probe.css` must print nothing.
 - When it is: move the keyframes back inside `@theme`, `pnpm lint`, compare the `@keyframes` in `dist/_astro/*.css` before and after.
 - Opened 2026-09-26 with `tailwind-csstree` 0.4.0.
 - Re-checked 2026-10-26: issue #79 closed 2026-10-01, but the fix landed after 0.4.1 (still `latest`); hold stays until the next release.
+- Re-checked 2026-11-27 with 0.4.2, which ships the fix (#81): the probe still fails with `Parsing error: Colon is expected` on the keyframe selector (`to`, `from`, `0%` alike). The AST comes out right but the parser reports an error; the upstream test checks node types only, never parse errors. Hold stays; no upstream issue open for it yet.
 
 ## Deliberate hold: eslint-plugin-react peer
 
@@ -99,6 +103,7 @@ Prettier owns layout, ESLint owns correctness. `prettier.config.mjs` explains ea
 - Retest signal: `pnpm view eslint-plugin-react peerDependencies` lists the ESLint major in use.
 - When it does: remove the `peerDependencyRules` entry, `pnpm install`, `pnpm lint`.
 - Re-checked 2026-10-26: latest `eslint-plugin-react` is 7.37.5 (published 2025-04), peer range still ends at `^9.7`. Hold stays.
+- Re-checked 2026-11-27: unchanged (7.37.5, `^9.7`). Hold stays.
 
 ## TypeScript config
 
@@ -120,6 +125,7 @@ The side-by-side alias (`"@typescript/native": "npm:typescript@7.x"` plus `"type
 - Retest signal: `pnpm view @astrojs/check peerDependencies` and `pnpm view @typescript-eslint/parser peerDependencies` both include the current typescript major.
 - When they do: bump `typescript`, run `pnpm check` and `pnpm lint`.
 - Re-checked 2026-10-26: `@astrojs/check` 0.9.12, peer `^5.0.0 || ^6.0.0`; `@typescript-eslint/parser` 8.72.0, peer `>=4.8.4 <6.1.0` (TS 7 support is typescript-eslint issue #10940, open); typescript latest 7.0.2.
+- Re-checked 2026-11-27: `@astrojs/check` 0.9.12, same peer; `@typescript-eslint/parser` 8.74.0, peer still `<6.1.0`, #10940 open. 8.73.0 added an experimental `projectService.EXPERIMENTAL_backend` for the TypeScript 7.1 native parser over IPC; 7.1 is not out (latest 7.0.2). Hold stays.
 
 ## pnpm and supply chain
 
